@@ -5,3 +5,5 @@ io.github.hichambenhsine.chamy.infrastructure.provider.git.contributor.GitStanda
 io.github.hichambenhsine.chamy.infrastructure.provider.git.contributor.GitStashContributor
 io.github.hichambenhsine.chamy.infrastructure.provider.maven.contributor.MavenLifecycleContributor
 io.github.hichambenhsine.chamy.infrastructure.provider.maven.contributor.MavenStructureContributor
+io.github.hichambenhsine.chamy.infrastructure.provider.node.contributor.NodeScriptsContributor
+io.github.hichambenhsine.chamy.infrastructure.provider.node.contributor.NodePackageManagerContributor
