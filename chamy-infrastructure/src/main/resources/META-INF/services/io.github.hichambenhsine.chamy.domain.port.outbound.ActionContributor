@@ -3,3 +3,5 @@ io.github.hichambenhsine.chamy.infrastructure.provider.git.contributor.GitCommit
 io.github.hichambenhsine.chamy.infrastructure.provider.git.contributor.GitBranchContributor
 io.github.hichambenhsine.chamy.infrastructure.provider.git.contributor.GitStandardContributor
 io.github.hichambenhsine.chamy.infrastructure.provider.git.contributor.GitStashContributor
+io.github.hichambenhsine.chamy.infrastructure.provider.maven.contributor.MavenLifecycleContributor
+io.github.hichambenhsine.chamy.infrastructure.provider.maven.contributor.MavenStructureContributor
