@@ -2,3 +2,4 @@ io.github.hichambenhsine.chamy.infrastructure.provider.git.contributor.GitStatus
 io.github.hichambenhsine.chamy.infrastructure.provider.git.contributor.GitCommitContributor
 io.github.hichambenhsine.chamy.infrastructure.provider.git.contributor.GitBranchContributor
 io.github.hichambenhsine.chamy.infrastructure.provider.git.contributor.GitStandardContributor
+io.github.hichambenhsine.chamy.infrastructure.provider.git.contributor.GitStashContributor
