@@ -42,6 +42,11 @@ public class GitWorkspaceProvider implements WorkspaceProvider {
     }
 
     @Override
+    public Class<?> getSnapshotType() {
+        return GitWorkspaceSnapshot.class;
+    }
+
+    @Override
     public Optional<Object> captureSnapshot(Path rootDirectory) {
         Path gitDir = resolveGitDir(rootDirectory);
         if (gitDir == null) {

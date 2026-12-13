@@ -21,6 +21,13 @@ public interface WorkspaceProvider {
     }
 
     /**
+     * Explicit Type Token identifying the snapshot in WorkspaceContext.
+     */
+    default Class<?> getSnapshotType() {
+        return Void.class;
+    }
+
+    /**
      * Captures a tech-specific immutable state snapshot once at T=0.
      * Returned value is keyed by its concrete Class in WorkspaceContext.
      */

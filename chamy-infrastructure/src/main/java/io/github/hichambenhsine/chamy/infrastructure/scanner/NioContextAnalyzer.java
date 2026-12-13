@@ -24,38 +24,50 @@ public class NioContextAnalyzer implements ContextAnalyzer {
         }
 
         Path normalizedTarget = targetDirectory.toAbsolutePath().normalize();
-        Path workspaceRoot = findWorkspaceRoot(normalizedTarget);
+        Map<WorkspaceProvider, Path> resolvedProviderRoots = resolveProviderRoots(normalizedTarget);
+
+        Path globalRoot = resolvedProviderRoots.values().stream()
+                .min(Comparator.comparingInt(Path::getNameCount))
+                .orElse(normalizedTarget);
 
         Set<TechStack> detectedStacks = new HashSet<>();
         Map<String, String> aggregatedMetadata = new HashMap<>();
         Map<Class<?>, Object> snapshotCache = new HashMap<>();
 
-        for (WorkspaceProvider provider : providers) {
-            if (provider.detect(workspaceRoot)) {
-                detectedStacks.add(provider.getStack());
-                aggregatedMetadata.putAll(provider.extractMetadata(workspaceRoot));
-                provider.captureSnapshot(workspaceRoot).ifPresent(snapshot ->
-                        snapshotCache.put(snapshot.getClass(), snapshot)
+        for (Map.Entry<WorkspaceProvider, Path> entry : resolvedProviderRoots.entrySet()) {
+            WorkspaceProvider provider = entry.getKey();
+            Path providerRoot = entry.getValue();
+
+
+            detectedStacks.add(provider.getStack());
+            aggregatedMetadata.putAll(provider.extractMetadata(providerRoot));
+
+            Class<?> snapshotType = provider.getSnapshotType();
+            if(snapshotType != Void.class) {
+                provider.captureSnapshot(providerRoot).ifPresent(snapshot ->
+                        snapshotCache.put(snapshotType, snapshot)
                 );
             }
         }
 
         return new WorkspaceContext(
                 normalizedTarget,
-                workspaceRoot,
+                globalRoot,
                 detectedStacks,
                 aggregatedMetadata,
                 snapshotCache
         );
     }
 
-    private Path findWorkspaceRoot(Path startPath) {
+    private Map<WorkspaceProvider, Path> resolveProviderRoots(Path startPath) {
+        Map<WorkspaceProvider, Path> resolved = new LinkedHashMap<>();
         Path current = startPath;
-        while (current != null) {
+
+        while (current != null && resolved.size() < providers.size()) {
             try {
                 for (WorkspaceProvider provider : providers) {
-                    if (provider.detect(current)) {
-                        return current;
+                    if (!resolved.containsKey(provider) && provider.detect(current)) {
+                        resolved.put(provider, current);
                     }
                 }
             } catch (SecurityException e) {
@@ -63,6 +75,6 @@ public class NioContextAnalyzer implements ContextAnalyzer {
             }
             current = current.getParent();
         }
-        return startPath;
+        return resolved;
     }
 }
