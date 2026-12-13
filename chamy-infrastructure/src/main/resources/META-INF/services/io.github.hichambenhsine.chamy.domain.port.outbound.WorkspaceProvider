@@ -1,1 +1,2 @@
 io.github.hichambenhsine.chamy.infrastructure.provider.git.GitWorkspaceProvider
+io.github.hichambenhsine.chamy.infrastructure.provider.maven.MavenWorkspaceProvider
