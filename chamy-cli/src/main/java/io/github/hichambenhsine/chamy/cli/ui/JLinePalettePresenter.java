@@ -1,7 +1,6 @@
 package io.github.hichambenhsine.chamy.cli.ui;
 
 import io.github.hichambenhsine.chamy.domain.model.ContextualAction;
-import io.github.hichambenhsine.chamy.domain.model.TechStack;
 import io.github.hichambenhsine.chamy.domain.model.WorkspaceContext;
 import io.github.hichambenhsine.chamy.domain.port.outbound.LauncherPresenter;
 import org.jline.keymap.BindingReader;
@@ -21,24 +20,31 @@ import org.jline.utils.InfoCmp.Capability;
 import java.io.IOException;
 import java.util.*;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 public class JLinePalettePresenter implements LauncherPresenter {
 
     private enum KeyAction {
-        UP, DOWN, SELECT, CANCEL, BACKSPACE, CHAR
+        UP, DOWN, SELECT, CANCEL, BACKSPACE, CLEAR, CHAR
     }
 
     private static final int MAX_VISIBLE_ITEMS = 10;
 
     private final Terminal terminal;
+    private final FluidPaletteRenderer renderer;
+    private final PaletteGlyphs glyphs;
     private int lastRenderedLines = 0;
 
     public JLinePalettePresenter() {
+        this(FluidPaletteRenderer.fromSpi());
+    }
+
+    public JLinePalettePresenter(FluidPaletteRenderer renderer) {
+        this.renderer = Objects.requireNonNull(renderer, "FluidPaletteRenderer cannot be null.");
         try {
             this.terminal = TerminalBuilder.builder()
                     .system(true)
                     .build();
+            this.glyphs = PaletteGlyphs.resolve(this.terminal);
         } catch (IOException e) {
             throw new IllegalStateException("Critical failure: Cannot initialize TTY subsystem.", e);
         }
@@ -56,10 +62,14 @@ public class JLinePalettePresenter implements LauncherPresenter {
                 : q -> Collections.emptyList();
 
         Attributes originalAttributes = terminal.enterRawMode();
+        hideCursor();
         try {
             return runInteractivePalette(context, safeInitial, safeSynth);
         } finally {
-            clearRenderedPalette();
+            StringBuilder cleanup = new StringBuilder();
+            appendClearSequence(cleanup);
+            terminal.writer().print(cleanup.toString());
+            showCursor();
             terminal.setAttributes(originalAttributes);
             terminal.flush();
         }
@@ -72,9 +82,11 @@ public class JLinePalettePresenter implements LauncherPresenter {
                 .option(LineReader.Option.DISABLE_EVENT_EXPANSION, true)
                 .build();
 
+        PaletteTheme theme = renderer.theme();
         String formattedPrompt = new AttributedStringBuilder()
-                .style(AttributedStyle.DEFAULT.foreground(AttributedStyle.YELLOW).bold())
+                .style(theme.brandStyle())
                 .append("[?] ")
+                .style(theme.textSelected())
                 .append(promptLabel)
                 .append(": ")
                 .style(AttributedStyle.DEFAULT)
@@ -102,7 +114,9 @@ public class JLinePalettePresenter implements LauncherPresenter {
         int scrollOffset = 0;
 
         while (true) {
-            renderPalette(context, filterQuery.toString(), displayed, selectedIndex, scrollOffset);
+            int maxVisible = computeMaxVisibleItems();
+            scrollOffset = adjustScrollOffset(selectedIndex, scrollOffset, displayed.size(), maxVisible);
+            renderFrame(context, filterQuery.toString(), displayed, selectedIndex, scrollOffset, maxVisible);
 
             KeyAction action = reader.readBinding(keyMap);
             if (action == null) {
@@ -113,13 +127,13 @@ public class JLinePalettePresenter implements LauncherPresenter {
                 case UP -> {
                     if (!displayed.isEmpty()) {
                         selectedIndex = (selectedIndex - 1 + displayed.size()) % displayed.size();
-                        scrollOffset = adjustScrollOffset(selectedIndex, scrollOffset, displayed.size());
+                        scrollOffset = adjustScrollOffset(selectedIndex, scrollOffset, displayed.size(), computeMaxVisibleItems());
                     }
                 }
                 case DOWN -> {
                     if (!displayed.isEmpty()) {
                         selectedIndex = (selectedIndex + 1) % displayed.size();
-                        scrollOffset = adjustScrollOffset(selectedIndex, scrollOffset, displayed.size());
+                        scrollOffset = adjustScrollOffset(selectedIndex, scrollOffset, displayed.size(), computeMaxVisibleItems());
                     }
                 }
                 case SELECT -> {
@@ -138,6 +152,14 @@ public class JLinePalettePresenter implements LauncherPresenter {
                         scrollOffset = 0;
                     }
                 }
+                case CLEAR -> {
+                    if (!filterQuery.isEmpty()) {
+                        filterQuery.setLength(0);
+                        displayed = initialActions;
+                        selectedIndex = 0;
+                        scrollOffset = 0;
+                    }
+                }
                 case CHAR -> {
                     String lastSeq = reader.getLastBinding();
                     if (lastSeq != null && !lastSeq.isEmpty() && !Character.isISOControl(lastSeq.charAt(0))) {
@@ -151,14 +173,27 @@ public class JLinePalettePresenter implements LauncherPresenter {
         }
     }
 
-    private int adjustScrollOffset(int selectedIndex, int currentOffset, int totalSize) {
-        if (selectedIndex < currentOffset) {
+    private int computeMaxVisibleItems() {
+        int termHeight = terminal.getHeight();
+        if (termHeight <= 0) {
+            return MAX_VISIBLE_ITEMS;
+        }
+        int available = termHeight - renderer.totalChromeLines() - 1;
+        return Math.max(1, Math.min(MAX_VISIBLE_ITEMS, available));
+    }
+
+    private int adjustScrollOffset(int selectedIndex, int currentOffset, int totalSize, int maxVisible) {
+        if (totalSize <= maxVisible) {
+            return 0;
+        }
+        int clampedOffset = Math.min(currentOffset, totalSize - maxVisible);
+        if (selectedIndex < clampedOffset) {
             return selectedIndex;
         }
-        if (selectedIndex >= currentOffset + MAX_VISIBLE_ITEMS) {
-            return selectedIndex - MAX_VISIBLE_ITEMS + 1;
+        if (selectedIndex >= clampedOffset + maxVisible) {
+            return selectedIndex - maxVisible + 1;
         }
-        return Math.min(currentOffset, Math.max(0, totalSize - MAX_VISIBLE_ITEMS));
+        return Math.max(0, clampedOffset);
     }
 
     private List<ContextualAction> computeDisplayedActions(
@@ -190,101 +225,66 @@ public class JLinePalettePresenter implements LauncherPresenter {
                 .toList();
     }
 
-    private void renderPalette(
+    private void renderFrame(
             WorkspaceContext context,
             String query,
             List<ContextualAction> displayed,
             int selectedIndex,
-            int scrollOffset
+            int scrollOffset,
+            int maxVisible
     ) {
-        clearRenderedPalette();
+        List<AttributedString> lines = renderer.render(
+                context,
+                query,
+                displayed,
+                selectedIndex,
+                scrollOffset,
+                maxVisible,
+                terminal.getWidth(),
+                glyphs
+        );
 
-        int termWidth = terminal.getWidth();
-        int maxWidth = (termWidth > 10) ? termWidth - 1 : 80;
-        int linesPrinted = 0;
+        StringBuilder buffer = new StringBuilder(lines.size() * 128);
+        appendClearSequence(buffer);
 
-        String stacks = context.detectedStacks().stream()
-                .map(TechStack::id)
-                .collect(Collectors.joining(", "));
-        String branch = context.getMetadata("git.branch");
-
-        AttributedStringBuilder header = new AttributedStringBuilder()
-                .style(AttributedStyle.DEFAULT.foreground(AttributedStyle.CYAN).bold())
-                .append("chamy");
-
-        if (!stacks.isBlank()) {
-            header.style(AttributedStyle.DEFAULT.foreground(AttributedStyle.YELLOW).bold())
-                    .append(" [* ").append(stacks).append("]");
-        }
-        if (branch != null && !branch.isBlank()) {
-            header.style(AttributedStyle.DEFAULT.foreground(AttributedStyle.MAGENTA))
-                    .append(" (").append(branch).append(")");
+        for (AttributedString line : lines) {
+            buffer.append(line.toAnsi(terminal)).append("\r\n");
         }
 
-        header.style(AttributedStyle.DEFAULT)
-                .append(" > ")
-                .append(query);
-
-        printTruncated(header.toAttributedString(), maxWidth);
-        linesPrinted++;
-
-        if (displayed.isEmpty()) {
-            AttributedString emptyMsg = new AttributedStringBuilder()
-                    .style(AttributedStyle.DEFAULT.foreground(AttributedStyle.RED))
-                    .append("  Type a command to run or press ESC to cancel...")
-                    .toAttributedString();
-            printTruncated(emptyMsg, maxWidth);
-            linesPrinted++;
-        } else {
-            int end = Math.min(displayed.size(), scrollOffset + MAX_VISIBLE_ITEMS);
-
-            for (int i = scrollOffset; i < end; i++) {
-                ContextualAction item = displayed.get(i);
-                boolean isSelected = (i == selectedIndex);
-
-                AttributedStringBuilder row = new AttributedStringBuilder();
-                if (isSelected) {
-                    row.style(AttributedStyle.DEFAULT.foreground(AttributedStyle.GREEN).bold())
-                            .append("  > ");
-                } else {
-                    row.style(AttributedStyle.DEFAULT)
-                            .append("    ");
-                }
-
-                row.style(AttributedStyle.DEFAULT.foreground(AttributedStyle.YELLOW))
-                        .append("[").append(item.stack().id()).append("] ")
-                        .style(isSelected ? AttributedStyle.DEFAULT.foreground(AttributedStyle.WHITE).bold() : AttributedStyle.DEFAULT)
-                        .append(item.description())
-                        .style(AttributedStyle.DEFAULT.faint())
-                        .append(" (").append(item.rawCommand()).append(")");
-
-                printTruncated(row.toAttributedString(), maxWidth);
-                linesPrinted++;
-            }
-        }
-
+        terminal.writer().print(buffer.toString());
         terminal.flush();
-        this.lastRenderedLines = linesPrinted;
+        this.lastRenderedLines = lines.size();
     }
 
-    private void printTruncated(AttributedString line, int maxWidth) {
-        if (line.columnLength() > maxWidth && maxWidth > 4) {
-            AttributedString truncated = new AttributedStringBuilder()
-                    .append(line.columnSubSequence(0, maxWidth - 3))
-                    .style(AttributedStyle.DEFAULT.faint())
-                    .append("...")
-                    .toAttributedString();
-            terminal.writer().println(truncated.toAnsi(terminal));
-        } else {
-            terminal.writer().println(line.toAnsi(terminal));
-        }
-    }
-
-    private void clearRenderedPalette() {
+    private void appendClearSequence(StringBuilder buffer) {
         if (lastRenderedLines > 0) {
-            terminal.writer().print("\u001B[" + lastRenderedLines + "A\u001B[0J");
+            buffer.append("\u001B[").append(lastRenderedLines).append("A\u001B[0J");
             lastRenderedLines = 0;
         }
+    }
+
+    private void hideCursor() {
+        if (isDumbTerminal()) {
+            return;
+        }
+        if (!terminal.puts(Capability.cursor_invisible)) {
+            terminal.writer().print("\u001B[?25l");
+        }
+        terminal.flush();
+    }
+
+    private void showCursor() {
+        if (isDumbTerminal()) {
+            return;
+        }
+        if (!terminal.puts(Capability.cursor_normal)) {
+            terminal.writer().print("\u001B[?25h");
+        }
+    }
+
+    private boolean isDumbTerminal() {
+        String type = terminal.getType();
+        return Terminal.TYPE_DUMB.equals(type) || Terminal.TYPE_DUMB_COLOR.equals(type);
     }
 
     private KeyMap<KeyAction> buildKeyMap() {
@@ -297,6 +297,7 @@ public class JLinePalettePresenter implements LauncherPresenter {
         keyMap.bind(KeyAction.SELECT, "\r", "\n");
         keyMap.bind(KeyAction.CANCEL, "\u001B", KeyMap.ctrl('c'), KeyMap.ctrl('d'));
         keyMap.bind(KeyAction.BACKSPACE, "\u007F", "\b", KeyMap.key(terminal, Capability.key_backspace));
+        keyMap.bind(KeyAction.CLEAR, KeyMap.ctrl('u'));
 
         for (char c = 32; c < 127; c++) {
             keyMap.bind(KeyAction.CHAR, String.valueOf(c));
@@ -308,10 +309,11 @@ public class JLinePalettePresenter implements LauncherPresenter {
 
     @Override
     public void printInfo(String message) {
+        PaletteTheme theme = renderer.theme();
         AttributedStringBuilder asb = new AttributedStringBuilder()
-                .style(AttributedStyle.DEFAULT.foreground(AttributedStyle.CYAN))
+                .style(theme.brandStyle())
                 .append("[chamy] ")
-                .style(AttributedStyle.DEFAULT)
+                .style(theme.textPrimary())
                 .append(message);
         terminal.writer().println(asb.toAnsi(terminal));
         terminal.flush();
@@ -319,8 +321,9 @@ public class JLinePalettePresenter implements LauncherPresenter {
 
     @Override
     public void printError(String message) {
+        PaletteTheme theme = renderer.theme();
         AttributedStringBuilder asb = new AttributedStringBuilder()
-                .style(AttributedStyle.DEFAULT.foreground(AttributedStyle.RED).bold())
+                .style(theme.errorStyle().bold())
                 .append("[chamy error] ")
                 .append(message);
         terminal.writer().println(asb.toAnsi(terminal));
