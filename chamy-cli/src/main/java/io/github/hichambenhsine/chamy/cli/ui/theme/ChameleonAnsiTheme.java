@@ -1,5 +1,6 @@
-package io.github.hichambenhsine.chamy.cli.ui;
+package io.github.hichambenhsine.chamy.cli.ui.theme;
 
+import io.github.hichambenhsine.chamy.cli.ui.PaletteTheme;
 import io.github.hichambenhsine.chamy.domain.model.TechStack;
 import org.jline.utils.AttributedStyle;
 

@@ -1,5 +1,6 @@
 package io.github.hichambenhsine.chamy.cli.ui;
 
+import io.github.hichambenhsine.chamy.cli.ui.theme.ChameleonAnsiTheme;
 import io.github.hichambenhsine.chamy.domain.model.ContextualAction;
 import io.github.hichambenhsine.chamy.domain.model.WorkspaceContext;
 import org.jline.utils.AttributedString;
