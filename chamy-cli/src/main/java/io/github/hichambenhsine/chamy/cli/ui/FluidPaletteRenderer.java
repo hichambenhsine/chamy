@@ -1,6 +1,5 @@
 package io.github.hichambenhsine.chamy.cli.ui;
 
-import io.github.hichambenhsine.chamy.cli.ui.section.PaletteSection;
 import io.github.hichambenhsine.chamy.domain.model.ContextualAction;
 import io.github.hichambenhsine.chamy.domain.model.WorkspaceContext;
 import org.jline.utils.AttributedString;
@@ -27,6 +26,9 @@ public final class FluidPaletteRenderer {
                 .filter(Objects::nonNull)
                 .sorted(Comparator.comparingInt(PaletteSection::order))
                 .toList();
+        if (this.sections.isEmpty()) {
+            throw new IllegalStateException("At least one PaletteSection SPI implementation must be registered.");
+        }
     }
 
     public static FluidPaletteRenderer fromSpi() {

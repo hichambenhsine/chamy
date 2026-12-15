@@ -1,6 +1,5 @@
-package io.github.hichambenhsine.chamy.cli.ui.section;
+package io.github.hichambenhsine.chamy.cli.ui;
 
-import io.github.hichambenhsine.chamy.cli.ui.PaletteRenderContext;
 import org.jline.utils.AttributedString;
 
 import java.util.List;

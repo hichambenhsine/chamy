@@ -1,6 +1,7 @@
 package io.github.hichambenhsine.chamy.cli.ui.section;
 
 import io.github.hichambenhsine.chamy.cli.ui.PaletteRenderContext;
+import io.github.hichambenhsine.chamy.cli.ui.PaletteSection;
 import io.github.hichambenhsine.chamy.cli.ui.PaletteTheme;
 import io.github.hichambenhsine.chamy.cli.ui.UiTextUtils;
 import org.jline.utils.AttributedString;
